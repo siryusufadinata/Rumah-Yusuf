@@ -33,7 +33,7 @@ input,select{min-width:0;padding:7px;border:1px solid var(--line);border-radius:
 const box=document.getElementById('v');
 if(!window.THREE){box.textContent='Mesin 3D gagal dimuat. Periksa internet lalu muat ulang.'}else{
 const S=new THREE.Scene,cam=new THREE.PerspectiveCamera(40,1,.1,200),R=new THREE.WebGLRenderer({antialias:true,alpha:true});
-R.setPixelRatio(Math.min(devicePixelRatio,2));R.shadowMap.enabled=true;box.appendChild(R.domElement);window.snap=()=>{R.render(S,cam);return R.domElement.toDataURL('image/png')};
+R.setPixelRatio(Math.min(devicePixelRatio,2));R.shadowMap.enabled=true;box.appendChild(R.domElement);window.snap=()=>{R.setSize(box.clientWidth,box.clientHeight);cam.aspect=box.clientWidth/box.clientHeight;cam.updateProjectionMatrix();draw();return R.domElement.toDataURL('image/png')};
 S.add(new THREE.HemisphereLight(0xffffff,0x6b6258,.75));
 const sun=new THREE.DirectionalLight(0xffffff,.55);sun.position.set(-7,12,-9);sun.castShadow=true;
 Object.assign(sun.shadow.camera,{left:-9,right:9,top:9,bottom:-9});sun.shadow.mapSize.set(1024,1024);sun.shadow.bias=-.001;S.add(sun);
@@ -251,7 +251,7 @@ box.addEventListener('wheel',e=>{e.preventDefault();r=Math.min(40,Math.max(7,r*(
 new ResizeObserver(()=>{R.setSize(box.clientWidth,box.clientHeight);cam.aspect=box.clientWidth/box.clientHeight;cam.updateProjectionMatrix();draw()}).observe(box);
 [th,ph,r]=views[0];
 }
-</script></div><section id="r"><p><b>Harga hanya contoh, bukan harga pasar terkini.</b> Ganti volume dan harga sesuai toko dan tukang di daerah Anda.</p><div id="ls"></div>
+</script></div><section id="r"><p><b>Harga hanya contoh, bukan harga pasar terkini.</b> Ganti volume dan harga sesuai toko dan tukang di daerah Anda.</p><p>Opsi yang dihitung<br><select id="op"><option value="">Lantai dasar saja</option><option value="t0">Tingkat depan</option><option value="lt2b">Tingkat tengah</option><option value="t1">Tingkat belakang</option></select></p><div id="cmp"></div><div id="ls"></div>
 <button id="add">Tambah item</button><p>Dana cadangan (%) <input id="cad" type="number" min="0" inputmode="decimal"></p><div id="tot"></div><button id="rs">Kembalikan data contoh</button></section>
 <script src="jspdf.js"></script><script src="autotable.js"></script><script>
 const K=['Bahan','Alat','Upah'],$=i=>document.getElementById(i),rp=n=>'Rp '+Math.round(n).toLocaleString('id-ID');
@@ -279,26 +279,37 @@ const DEF=`0|Semen 40 kg|sak|150|62000
 1|Sewa perancah|paket|1|750000
 2|Tukang|hari|60|150000
 2|Pembantu tukang|hari|60|110000`.split('\n').map(s=>{const[k,n,u,v,p]=s.split('|');return{k:+k,n,u,v:+v,p:+p}});
-const KEY='rab610',copy=()=>({i:DEF.map(x=>({...x})),c:10});let D=copy();
+const G={'':'Lantai dasar',t0:'Tingkat depan',lt2b:'Tingkat tengah',t1:'Tingkat belakang'};
+// [kategori,nama,satuan,harga,volume depan (15 m2),tengah (30 m2),belakang (15 m2)]
+const TK=[[0,'Semen 40 kg','sak',62000,60,120,60],[0,'Pasir','m3',300000,5,10,5],[0,'Kerikil / split','m3',350000,3,6,3],[0,'Besi beton 10 mm','batang',80000,55,100,55],[0,'Besi beton 8 mm','batang',52000,35,65,35],[0,'Batako','buah',4000,400,1100,600],[0,'Kayu dan bekisting','paket',2000000,1,2,1],[0,'Keramik 40x40','dus',65000,11,20,11],[0,'Atap dan rangka','m2',205000,15,32,15],[0,'Pagar besi balkon','paket',2500000,1,0,1],[0,'Tangga','paket',3000000,0,1,1],[0,'Kusen, pintu, jendela','paket',5000000,0,1,0],[1,'Sewa molen dan perancah','paket',1500000,1,2,1],[2,'Tukang','hari',150000,30,60,32],[2,'Pembantu tukang','hari',110000,30,60,32]];
+const LV=()=>['t0','lt2b','t1'].flatMap((g,j)=>TK.filter(r=>r[4+j]).map(r=>({g,k:r[0],n:r[1],u:r[2],p:r[3],v:r[4+j]})));
+let cur='';
+const KEY='rab610',copy=()=>({i:DEF.map(x=>({...x})).concat(LV()),c:10});let D=copy();
 try{D=JSON.parse(localStorage.getItem(KEY))||D}catch(e){}
-const sub=k=>D.i.filter(x=>x.k==k).reduce((a,x)=>a+x.v*x.p,0),base=()=>sub(0)+sub(1)+sub(2),total=()=>base()*(1+D.c/100);
+if(!D.i.some(x=>x.g))D.i=D.i.concat(LV());
+const on=(x,g=cur)=>!x.g||x.g==g,sum1=g=>D.i.filter(x=>x.g?x.g==g:!g).reduce((a,x)=>a+x.v*x.p,0)*(1+D.c/100);
+const sub=k=>D.i.filter(x=>x.k==k&&on(x)).reduce((a,x)=>a+x.v*x.p,0),base=()=>sub(0)+sub(1)+sub(2),total=()=>base()*(1+D.c/100);
 function sum(){try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){}
-$('tot').innerHTML=K.map((n,k)=>n+': '+rp(sub(k))).join('<br>')+'<br>Cadangan: '+rp(base()*D.c/100)+'<br>Total: '+rp(total())}
-function draw(){const L=$('ls');L.textContent='';K.forEach((nm,k)=>{L.insertAdjacentHTML('beforeend','<h2>'+nm+'</h2>');D.i.filter(x=>x.k==k).forEach(x=>{
+$('tot').innerHTML=K.map((n,k)=>n+': '+rp(sub(k))).join('<br>')+'<br>Cadangan: '+rp(base()*D.c/100)+'<br>Total '+(cur?'dasar + '+G[cur].toLowerCase():'lantai dasar')+': '+rp(total());
+$('cmp').innerHTML=Object.keys(G).slice(1).map(g=>G[g]+': +'+rp(sum1(g))+' (total '+rp(sum1('')+sum1(g))+')').join('<br>')}
+function draw(){const L=$('ls');L.textContent='';$('op').value=cur;(cur?['',cur]:['']).forEach(g=>K.forEach((nm,k)=>{const list=D.i.filter(x=>x.k==k&&(x.g||'')==g);if(!list.length)return;L.insertAdjacentHTML('beforeend','<h2>'+G[g]+': '+nm+'</h2>');list.forEach(x=>{
 const e=document.createElement('div');e.className='it';e.innerHTML='<input class="n" aria-label="Nama item" placeholder="Nama item"><input type="number" min="0" inputmode="decimal" aria-label="Volume"><input aria-label="Satuan" placeholder="satuan"><input type="number" min="0" inputmode="numeric" aria-label="Harga satuan"><button aria-label="Hapus">×</button><output></output>';
 const q=e.querySelectorAll('input'),o=e.querySelector('output'),up=()=>o.textContent=rp(x.v*x.p);
 ['n','v','u','p'].forEach((f,j)=>{q[j].value=x[f];q[j].oninput=()=>{x[f]=f=='v'||f=='p'?Math.max(0,+q[j].value||0):q[j].value;up();sum()}});
-e.querySelector('button').onclick=()=>{D.i.splice(D.i.indexOf(x),1);draw()};up();L.appendChild(e)})});
+e.querySelector('button').onclick=()=>{D.i.splice(D.i.indexOf(x),1);draw()};up();L.appendChild(e)})}));
 const s=document.createElement('select');s.id='kat';s.setAttribute('aria-label','Kategori item baru');K.forEach((n,k)=>s.add(new Option('Kategori item baru: '+n,k)));L.appendChild(s);$('cad').value=D.c;sum()}
-$('add').onclick=()=>{D.i.push({k:+$('kat').value,n:'',u:'',v:1,p:0});draw()};
+$('add').onclick=()=>{D.i.push({g:cur,k:+$('kat').value,n:'',u:'',v:1,p:0});draw()};
 $('cad').oninput=e=>{D.c=Math.max(0,+e.target.value||0);sum()};
 let armed=0;$('rs').onclick=e=>{if(!armed){armed=1;e.target.textContent='Ketuk lagi untuk menghapus perubahan';return}armed=0;e.target.textContent='Kembalikan data contoh';D=copy();draw()};
 function tab(a){$('d').style.display=a?'none':'flex';$('r').style.display=a?'block':'none';$('ta').setAttribute('aria-pressed',a);$('td').setAttribute('aria-pressed',!a);if(!a)dispatchEvent(new Event('resize'))}
+const OP=['t0','lt2b','t1'];
+OP.forEach(id=>$(id).addEventListener('click',()=>{cur=OP.find(i=>$(i).getAttribute('aria-pressed')=='true')||'';draw()}));
+$('op').onchange=e=>{const v=e.target.value;if(v!=cur)$(v||cur).click()};
 $('td').onclick=()=>tab(false);$('ta').onclick=()=>tab(true);
 $('pdf').onclick=()=>{const P=new jspdf.jsPDF();P.setFontSize(15);P.text('Rumah Subsidi 6 x 10 m - Rencana Anggaran Biaya',14,16);P.setFontSize(9);
-P.text('Tanggal: '+new Date().toLocaleDateString('id-ID')+'. Perkiraan, bukan gambar kerja atau penawaran resmi.',14,23);let y=28;
-if(window.snap){const img=snap(),i=P.getImageProperties(img);let w=182,t=w*i.height/i.width;if(t>110){w*=110/t;t=110}P.addImage(img,'PNG',(210-w)/2,y,w,t);y+=t+5}
-const body=[];K.forEach((n,k)=>{body.push([{content:n,colSpan:4,styles:{fontStyle:'bold'}},{content:rp(sub(k)),styles:{fontStyle:'bold'}}]);D.i.filter(x=>x.k==k).forEach(x=>body.push([x.n,x.v,x.u,rp(x.p),rp(x.v*x.p)]))});
+P.text('Tanggal: '+new Date().toLocaleDateString('id-ID')+'. Perkiraan, bukan gambar kerja atau penawaran resmi.',14,23);P.text('Opsi: '+(cur?'Lantai dasar + '+G[cur]:'Lantai dasar saja'),14,28);let y=33;
+if(window.snap){const hid=$('d').style.display=='none';if(hid){tab(false)}const img=snap();if(hid)tab(true);const i=P.getImageProperties(img);let w=182,t=w*i.height/i.width;if(t>110){w*=110/t;t=110}P.addImage(img,'PNG',(210-w)/2,y,w,t);y+=t+5}
+const body=[];K.forEach((n,k)=>{body.push([{content:n,colSpan:4,styles:{fontStyle:'bold'}},{content:rp(sub(k)),styles:{fontStyle:'bold'}}]);D.i.filter(x=>x.k==k&&on(x)).forEach(x=>body.push([x.n+(x.g?' ('+G[x.g]+')':''),x.v,x.u,rp(x.p),rp(x.v*x.p)]))});
 body.push([{content:'Dana cadangan '+D.c+'%',colSpan:4},rp(base()*D.c/100)]);
 P.autoTable({startY:y,head:[['Item','Vol','Satuan','Harga','Jumlah']],body,foot:[[{content:'Total',colSpan:4},rp(total())]],showFoot:'lastPage',headStyles:{fillColor:[169,69,47]},footStyles:{fillColor:[169,69,47]}});
 P.save('RAB-rumah-6x10.pdf')};
